@@ -1,0 +1,8 @@
+<w>
+    <!-- HUD widget of gwd_toxic_air (addons.register_hud_widget, window 1024x768): one line of text, bottom centre,
+         "Toxic air | filter 63%". The text and its color are set from Lua (gwd_toxic_air_main). The 16:9 variant is
+         gwd_toxic_air_16.xml: keep both in step. -->
+    <gwd_ta_hud x="300" y="690" width="424" height="24">
+        <text font="letterica18" align="c" vert_align="c" r="170" g="170" b="170"/>
+    </gwd_ta_hud>
+</w>

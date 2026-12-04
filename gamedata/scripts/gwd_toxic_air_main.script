@@ -1,0 +1,768 @@
+-- gwd_toxic_air_main - entry point of the gwd_toxic_air addon: toxic air around some smarts.
+--
+-- On the levels of the white list (gwd_toxic_air.ltx) a part of the smarts gets a toxic zone: a sphere around the smart.
+-- The zones are VIRTUAL zones of the library gwd_zones (no object in the world, nothing saved): the library checks the
+-- actor against the sphere twice a second and tells which zones the actor is in. A zone works always, only for a few
+-- game hours after a surge, or only in fog (a mode of the zone, see the ltx and the option "hours after a surge").
+--
+-- In a zone the actor needs a respirator (a helmet or a suit from [masks]) AND a working filter (an item of [filters]
+-- in the inventory). A filter wears out with game time while the actor breathes through it. Without protection the actor
+-- coughs (sound + a short screen effect) and loses health by chemical_burn hits; a half mask (protection < 1) lets a part
+-- of the damage through. The damage goes through db.actor:hit, so the protection of the suit / helmet works too.
+--
+-- The addon does not change any parameter of the actor (no speed, no weight): the only things it touches are the health
+-- hits, one short screen effect (removed on unload) and the condition of the filter items. So there is nothing to give
+-- back to the other addons (gwd_body_health, gwd_skills) on unload.
+--
+-- Save: addons.state keeps only the end time of the last surge (CTime as a table). Filters are items with a condition
+-- and live in the normal save of the game. When the addon is switched off the filter items stay in the save as ordinary
+-- items without a use.
+-- Logs: utils.debug, lines start with [addon:gwd_toxic_air].
+
+local ADDON_ID = "gwd_toxic_air"
+
+-- Options tab: caption is the string ui_mm_<id of the tab> (st_gwd_toxic_air.xml); values live in axr_options.ltx
+local OPT_TAB = ADDON_ID
+local OPT_TAB_ORDER = 992
+
+local INI_PATH = "gwd_toxic_air.ltx"
+local NOTIFY_TYPE = "gwd_toxic_air_alert"
+local NOTIFY_DURATION_MS = 6000
+local CMD_HERE = "gwd_toxic_air_here"
+local CMD_TEST = "gwd_toxic_air_test"
+local WIDGET_ID = "gwd_toxic_air_hud"
+local WIDGET_XML = "gwd_toxic_air.xml"
+local TEST_ZONE = "gwd_ta_test"
+
+-- Period of the check (ms) and the longest step of the damage (ms): after a pause the step is not bigger than this
+local TICK_MS = 1000
+local MAX_STEP_MS = 3000
+-- The longest step of the filter wear (game seconds): sleeping or waiting must not eat a filter at once
+local MAX_STEP_GAME_SEC = 120
+-- Id of the screen effect of the cough (a free id in the range of the addons)
+local PPE_ID = 90172
+local PPE_NAME = "acidic.ppe"
+-- Sounds of the cough (configs of the sounds of the actor, as in mask_hud)
+local COUGH_SOUNDS = {"pain_2", "pain_3", "pain_5"}
+-- Slots of the actor: helmet and suit (the same slots mask_hud reads)
+local SLOT_HELMET = 12
+local SLOT_OUTFIT = 7
+-- How many nearest smarts the console command prints
+local HERE_DEFAULT = 8
+local HERE_MAX = 30
+
+local MODES = {always = true, surge = true, weather = true}
+
+-- Defaults, borders and ids of the options (id of the option = <addon id>_<name>)
+local OPT = {
+  enabled = {default = true},
+  -- percent of the damage and of the filter wear from the ltx
+  damage_scale = {default = 100, min = 10, max = 300},
+  filter_drain = {default = 100, min = 10, max = 300},
+  warn = {default = true},
+  hud = {default = true},
+  after_surge_hours = {default = 6, min = 1, max = 48},
+  -- zones of the mode "weather" work in fog
+  weather_mode = {default = true}
+}
+
+local st -- addons.state object
+local zones_api -- the proxy of the export of gwd_zones
+local cfg_cache -- parsed gwd_toxic_air.ltx
+local subscribed = false
+local widget_on = false
+
+-- Runtime (not saved)
+local zone_info = {} -- zone name -> {power = {dps, drain, cough}, mode = "..."}
+local built_level, built_enabled -- what the zones were built for
+local last_tg, last_gt -- time of the previous check (real ms / game time)
+local next_cough_tg = 0
+local ppe_on = false
+-- What the HUD shows: inside - the actor is in a toxic zone, state - safe / no_mask / no_filter / empty, mask - a
+-- respirator is on, filter - condition of the working filter (0..1) or nil
+local hud_state = {inside = false, state = "safe", mask = false, filter = nil}
+local last_state -- the state announced to the player
+local low_warned = false
+
+local function log(fmt, ...)
+  utils.debug("[addon:" .. ADDON_ID .. "] " .. fmt, ...)
+end
+
+-- Output of the console commands
+local function out(fmt, ...)
+  printf("[" .. ADDON_ID .. "] " .. fmt, ...)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Options, save, config
+------------------------------------------------------------------------------------------------------------------------
+
+local function opt(name)
+  local def = OPT[name]
+  local v = addons.options.get(OPT_TAB .. ":" .. ADDON_ID .. "_" .. name)
+  if v == nil then
+    return def.default
+  end
+  return v
+end
+
+local function data()
+  return st and st:data() or nil
+end
+
+-- The library is a hard dependency (addon.ltx depends), the import is repeated in case it was not ready in on_load
+local function zones()
+  if zones_api == nil then
+    zones_api = addons.import("gwd_zones")
+  end
+  return zones_api
+end
+
+local function split_list(s)
+  local res = {}
+  for item in string.gmatch(s or "", "[^,%s]+") do
+    res[#res + 1] = item
+  end
+  return res
+end
+
+local function ini_number(ini, sect, key, def)
+  if ini:line_exist(sect, key) then
+    return tonumber(ini:r_string_ex(sect, key)) or def
+  end
+  return def
+end
+
+local function ini_list(ini, sect, key)
+  if ini:line_exist(sect, key) then
+    return split_list(ini:r_string_ex(sect, key))
+  end
+  return {}
+end
+
+-- All "key = value" lines of a section as an array of {key, value}
+local function ini_lines(ini, sect)
+  local res = {}
+  if ini:section_exist(sect) then
+    for i = 0, ini:line_count(sect) - 1 do
+      local _, key, value = ini:r_line(sect, i, "", "")
+      res[#res + 1] = {key, value}
+    end
+  end
+  return res
+end
+
+-- Reads gwd_toxic_air.ltx once
+local function config()
+  if cfg_cache then
+    return cfg_cache
+  end
+  local ini = ini_file(INI_PATH)
+  local c = {levels = {}, exclude = {}, level_percent = {}, smarts = {}, power = {}, masks = {}, filters = {}, weather = {}}
+
+  for _, name in ipairs(ini_list(ini, "settings", "levels")) do
+    c.levels[name] = true
+  end
+  for _, name in ipairs(ini_list(ini, "settings", "exclude_smarts")) do
+    c.exclude[name] = true
+  end
+  c.percent = ini_number(ini, "settings", "percent", 0)
+  c.rmin = ini_number(ini, "settings", "radius_min", 45)
+  c.rmax = math.max(c.rmin, ini_number(ini, "settings", "radius_max", 80))
+  c.max_zones = math.floor(ini_number(ini, "settings", "max_zones", 24))
+  c.auto_modes = {}
+  for _, m in ipairs(ini_list(ini, "settings", "auto_modes")) do
+    if MODES[m] then
+      c.auto_modes[#c.auto_modes + 1] = m
+    end
+  end
+  if #c.auto_modes == 0 then
+    c.auto_modes[1] = "always"
+  end
+  for _, kv in ipairs(ini_lines(ini, "level_percent")) do
+    c.level_percent[kv[1]] = tonumber(kv[2])
+  end
+
+  -- strength = damage per second, filter wear per game minute, seconds between coughs
+  for _, kv in ipairs(ini_lines(ini, "power")) do
+    local v = split_list(kv[2])
+    if kv[1] ~= "auto" and #v >= 3 then
+      c.power[kv[1]] = {dps = tonumber(v[1]) or 0, drain = tonumber(v[2]) or 0, cough = tonumber(v[3]) or 5}
+    end
+  end
+  c.auto_power = {}
+  for _, p in ipairs(ini_list(ini, "power", "auto")) do
+    if c.power[p] then
+      c.auto_power[#c.auto_power + 1] = p
+    end
+  end
+  if #c.auto_power == 0 then
+    c.auto_power[1] = "weak"
+  end
+
+  -- explicit zones: smart = radius, power, mode
+  for _, kv in ipairs(ini_lines(ini, "smarts")) do
+    local v = split_list(kv[2])
+    local radius = tonumber(v[1])
+    if radius and radius > 0 and c.power[v[2] or ""] and MODES[v[3] or ""] then
+      c.smarts[kv[1]] = {radius = radius, power = v[2], mode = v[3]}
+    else
+      log("%s: line '%s' of [smarts] skipped (need: radius, weak|medium|strong, always|surge|weather)", INI_PATH, kv[1])
+    end
+  end
+
+  c.weather = ini_list(ini, "weather", "match")
+
+  local sys = system_ini()
+  for _, kv in ipairs(ini_lines(ini, "masks")) do
+    if sys:section_exist(kv[1]) then
+      c.masks[kv[1]] = math.min(1, math.max(0, tonumber(kv[2]) or 0))
+    else
+      log("%s: mask section '%s' does not exist, skipped", INI_PATH, kv[1])
+    end
+  end
+  for _, kv in ipairs(ini_lines(ini, "filters")) do
+    -- the lines of the numbers of the block are not filters
+    if kv[1] ~= "empty_below" and kv[1] ~= "low_below" then
+      if sys:section_exist(kv[1]) then
+        c.filters[kv[1]] = math.max(0.1, tonumber(kv[2]) or 1)
+      else
+        log("%s: filter section '%s' does not exist, skipped", INI_PATH, kv[1])
+      end
+    end
+  end
+  c.empty_below = ini_number(ini, "filters", "empty_below", 0.005)
+  c.low_below = ini_number(ini, "filters", "low_below", 0.2)
+
+  cfg_cache = c
+  return c
+end
+
+-- Same string -> same number (the zones must not change from one start to another)
+local function name_hash(s)
+  local h = 5381
+  for i = 1, #s do
+    h = (h * 33 + string.byte(s, i)) % 2147483647
+  end
+  return h
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Conditions of the zones
+------------------------------------------------------------------------------------------------------------------------
+
+local function surge_active()
+  local d = data()
+  if not (d and d.surge_end) then
+    return false
+  end
+  local passed = game.get_game_time():diffSec(utils.CTime_from_table(d.surge_end))
+  return passed >= 0 and passed < opt("after_surge_hours") * 3600
+end
+
+local function weather_matches()
+  local w = level.get_weather()
+  if not w then
+    return false
+  end
+  for _, part in ipairs(config().weather) do
+    if string.find(w, part, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+local function mode_active(mode)
+  if mode == "surge" then
+    return surge_active()
+  end
+  if mode == "weather" then
+    return opt("weather_mode") and weather_matches()
+  end
+  return true
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Building the zones of a level
+------------------------------------------------------------------------------------------------------------------------
+
+local function register_zone(z, name, pos, radius, power, mode)
+  local ok, why = z.register_virtual(ADDON_ID, name, {
+    kind = "toxic", level = level.name(), pos = pos, radius = radius,
+    condition = function()
+      return mode_active(mode)
+    end
+  })
+  if not ok then
+    log("zone '%s' not registered: %s", name, tostring(why))
+    return false
+  end
+  zone_info[name] = {power = config().power[power], mode = mode}
+  log("zone smart '%s' r=%.0f power=%s mode=%s", name, radius, power, mode)
+  return true
+end
+
+-- Zones for the smarts of the current level: explicit ones from [smarts] and a deterministic share of the others
+local function build_zones()
+  local z = zones()
+  if not (z and db.actor) then
+    return
+  end
+  z.purge_virtual(ADDON_ID)
+  zone_info = {}
+  built_level, built_enabled = level.name(), opt("enabled")
+  local cfg = config()
+  if not built_enabled or not cfg.levels[built_level] then
+    return
+  end
+
+  local level_id = utils.game_vertex_level_id(db.actor:game_vertex_id())
+  local list = {}
+  for _, rec in pairs(sim_board.get_sim_board().smarts) do
+    local smart = rec.smrt
+    if smart and utils.game_vertex_level_id(smart.m_game_vertex_id) == level_id then
+      list[#list + 1] = smart
+    end
+  end
+  -- the same order every time, so a limit of the zones cuts the same smarts
+  table.sort(list, function(a, b)
+    return a:name() < b:name()
+  end)
+
+  local percent = cfg.level_percent[built_level] or cfg.percent
+  local made = 0
+  for _, smart in ipairs(list) do
+    if made >= cfg.max_zones then
+      break
+    end
+    local name = smart:name()
+    local def = cfg.smarts[name]
+    if def == nil and percent > 0 and not cfg.exclude[name] then
+      local is_base = smart.props ~= nil and smart.props.base ~= nil and smart.props.base > 0
+      local h = name_hash(name)
+      if not is_base and h % 100 < percent then
+        local h2 = math.floor(h / 100)
+        def = {
+          radius = cfg.rmin + (h2 % 1000) / 1000 * (cfg.rmax - cfg.rmin),
+          power = cfg.auto_power[h2 % #cfg.auto_power + 1],
+          mode = cfg.auto_modes[math.floor(h2 / 7) % #cfg.auto_modes + 1]
+        }
+      end
+    end
+    if def and register_zone(z, name, smart.position, def.radius, def.power, def.mode) then
+      made = made + 1
+    end
+  end
+  log("level %s: %d toxic zone(s) of %d smart(s)", built_level, made, #list)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Protection: respirator + filter
+------------------------------------------------------------------------------------------------------------------------
+
+-- Best protection (0..1) of the respirators the actor wears: the helmet and the suit
+local function mask_protection()
+  local masks = config().masks
+  local best = 0
+  for _, slot in ipairs({SLOT_HELMET, SLOT_OUTFIT}) do
+    local item = db.actor:item_in_slot(slot)
+    if item then
+      local p = masks[item:section()]
+      if p and p > best then
+        best = p
+      end
+    end
+  end
+  return best
+end
+
+-- The best working filter of the inventory: the item, its condition, its capacity factor; and whether there are
+-- filters that are worn out
+local function find_filter()
+  local cfg = config()
+  local best, best_cond, best_mult, has_empty = nil, 0, 1, false
+  local function itr(owner, itm)
+    local mult = cfg.filters[itm:section()]
+    if mult then
+      local c = itm:condition()
+      if c > cfg.empty_below then
+        if c > best_cond then
+          best, best_cond, best_mult = itm, c, mult
+        end
+      else
+        has_empty = true
+      end
+    end
+  end
+  db.actor:iterate_inventory(itr, db.actor)
+  return best, best_cond, best_mult, has_empty
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Effects
+------------------------------------------------------------------------------------------------------------------------
+
+local function notify(text_id)
+  if opt("warn") then
+    addons.notify(NOTIFY_TYPE, {text = text_id})
+  end
+end
+
+local function clear_effects()
+  if ppe_on then
+    level.remove_pp_effector(PPE_ID)
+    ppe_on = false
+  end
+end
+
+local function cough(power)
+  local snd = sound_object("actor\\" .. COUGH_SOUNDS[math.random(#COUGH_SOUNDS)])
+  snd:play(db.actor, 0, sound_object.s2d)
+  level.add_pp_effector(PPE_NAME, PPE_ID, false)
+  level.set_pp_effector_factor(PPE_ID, math.min(1, 0.2 + power.dps * 40))
+  ppe_on = true
+end
+
+-- One chemical_burn hit of the given power (a part of the health, 0..1)
+local function poison(power)
+  local actor = db.actor
+  if actor.health <= 0 then
+    return
+  end
+  local h = hit()
+  h.type = hit.chemical_burn
+  h.power = power
+  h.impulse = 0.0
+  h.direction = vector():set(0, 0, 1)
+  h.draftsman = actor
+  actor:hit(h)
+end
+
+-- Announces a change of the state (once per change)
+local function announce(state, entered)
+  if state == last_state and not entered then
+    return
+  end
+  last_state = state
+  if state == "no_mask" then
+    notify("st_gwd_ta_msg_no_mask")
+  elseif state == "no_filter" then
+    notify("st_gwd_ta_msg_no_filter")
+  elseif state == "empty" then
+    notify("st_gwd_ta_msg_filter_empty")
+  elseif entered then
+    notify("st_gwd_ta_msg_enter")
+  end
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- The check
+------------------------------------------------------------------------------------------------------------------------
+
+-- The strongest toxic zone the actor is in now: its power table or nil
+local function current_power()
+  local z = zones()
+  local best
+  for _, r in ipairs(z.zones_at()) do
+    if r.owner == ADDON_ID then
+      local info = zone_info[r.name]
+      if info and (best == nil or info.power.dps > best.dps) then
+        best = info.power
+      end
+    end
+  end
+  return best
+end
+
+local function on_update_slow()
+  if not (db.actor and zones() and data()) then
+    return
+  end
+  if built_level ~= level.name() or built_enabled ~= opt("enabled") then
+    build_zones()
+  end
+
+  local tg = time_global()
+  local step_ms = last_tg and math.min(math.max(tg - last_tg, 0), MAX_STEP_MS) or 0
+  last_tg = tg
+  local now = game.get_game_time()
+  local step_game = last_gt and math.min(math.max(now:diffSec(last_gt), 0), MAX_STEP_GAME_SEC) or 0
+  last_gt = now
+
+  if not opt("enabled") then
+    hud_state.inside, hud_state.mask = false, false
+    clear_effects()
+    return
+  end
+
+  local cfg = config()
+  local protection = mask_protection()
+  local filter, cond, mult, has_empty
+  if protection > 0 then
+    filter, cond, mult, has_empty = find_filter()
+  end
+  hud_state.mask = protection > 0
+  hud_state.filter = filter and cond or nil
+
+  local power = current_power()
+  if not power then
+    if hud_state.inside then
+      log("left the toxic air")
+    end
+    hud_state.inside, hud_state.state = false, "safe"
+    last_state = nil
+    low_warned = false
+    return
+  end
+
+  local entered = not hud_state.inside
+  hud_state.inside = true
+  if entered then
+    log("entered the toxic air (mask %.2f, filter %s)", protection, tostring(cond))
+  end
+
+  local state
+  if protection <= 0 then
+    state = "no_mask"
+  elseif filter == nil then
+    state = has_empty and "empty" or "no_filter"
+  else
+    state = "safe"
+  end
+  hud_state.state = state
+  announce(state, entered)
+
+  local factor = 1
+  if state == "safe" then
+    factor = 1 - protection
+    -- the filter wears out while the actor breathes through it
+    local drain = power.drain * opt("filter_drain") / 100 * step_game / 60 / mult
+    local left = math.max(0, cond - drain)
+    filter:set_condition(left)
+    hud_state.filter = left
+    if left < cfg.low_below and not low_warned then
+      low_warned = true
+      notify("st_gwd_ta_msg_filter_low")
+    elseif left >= cfg.low_below * 1.5 then
+      low_warned = false
+    end
+  end
+
+  if factor > 0 and step_ms > 0 then
+    poison(power.dps * opt("damage_scale") / 100 * factor * step_ms / 1000)
+  end
+  if state ~= "safe" and tg >= next_cough_tg then
+    next_cough_tg = tg + power.cough * 1000
+    cough(power)
+  end
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Events
+------------------------------------------------------------------------------------------------------------------------
+
+local function on_surge_end(kind, skipped)
+  local d = data()
+  if kind ~= "surge" or skipped or not d then
+    return
+  end
+  d.surge_end = utils.CTime_to_table(game.get_game_time())
+  log("surge ended: zones of the mode 'surge' work for %d hour(s)", opt("after_surge_hours"))
+end
+
+-- A new level or a loaded game: build the zones again on the next check
+local function on_first_update()
+  built_level = nil
+  last_tg, last_gt = nil, nil
+  last_state = nil
+  low_warned = false
+  hud_state.inside, hud_state.state = false, "safe"
+end
+
+-- Back to the main menu or a new level: the screen effect is not needed any more
+local function on_net_destroy()
+  clear_effects()
+  hud_state.inside, hud_state.mask, hud_state.filter = false, false, nil
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- HUD widget
+------------------------------------------------------------------------------------------------------------------------
+
+local COLOR_SAFE = {230, 90, 210, 90}
+local COLOR_BAD = {240, 235, 60, 50}
+local COLOR_IDLE = {200, 170, 170, 170}
+
+local function hud_text()
+  local label = hud_state.inside and GetString("st_gwd_ta_hud_zone") or GetString("st_gwd_ta_hud_mask")
+  if hud_state.filter ~= nil then
+    return string.format("%s | %s %d%%", label, GetString("st_gwd_ta_hud_filter"), math.floor(hud_state.filter * 100 + 0.5))
+  end
+  return label .. " | " .. GetString("st_gwd_ta_hud_no_filter")
+end
+
+local function hud_update(wnd, delta_ms, id)
+  local text = hud_text()
+  local color = COLOR_IDLE
+  if hud_state.inside then
+    color = hud_state.state == "safe" and COLOR_SAFE or COLOR_BAD
+  end
+  if wnd.shown_text ~= text then
+    wnd.shown_text = text
+    wnd.label:SetText(text)
+  end
+  if wnd.shown_color ~= color then
+    wnd.shown_color = color
+    wnd.label:SetTextColor(color[1], color[2], color[3], color[4])
+  end
+end
+
+local function hud_create(id)
+  local wnd, xml = addons.hud_window(WIDGET_XML)
+  if not wnd then
+    return nil
+  end
+  wnd.label = xml:InitTextWnd("gwd_ta_hud", wnd)
+  hud_update(wnd, 0, id)
+  return wnd
+end
+
+-- Shown in a toxic zone or while a respirator is on; the option can switch it off
+local function hud_visible(id)
+  return opt("enabled") and opt("hud") and (hud_state.inside or hud_state.mask)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Console commands
+------------------------------------------------------------------------------------------------------------------------
+
+-- Prints the nearest smarts of the level: names for the [smarts] block of the ltx
+local function cmd_here(args)
+  if not db.actor then
+    out("no game")
+    return
+  end
+  local n = math.min(math.max(tonumber(args and args:match("^%s*(%d+)")) or HERE_DEFAULT, 1), HERE_MAX)
+  local level_id = utils.game_vertex_level_id(db.actor:game_vertex_id())
+  local apos = db.actor:position()
+  local list = {}
+  for _, rec in pairs(sim_board.get_sim_board().smarts) do
+    local smart = rec.smrt
+    if smart and utils.game_vertex_level_id(smart.m_game_vertex_id) == level_id then
+      list[#list + 1] = {smart = smart, dist = apos:distance_to(smart.position)}
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.dist < b.dist
+  end)
+  out("level %s, %d smart(s), the nearest:", level.name(), #list)
+  for i = 1, math.min(n, #list) do
+    local smart = list[i].smart
+    local is_base = smart.props ~= nil and smart.props.base ~= nil and smart.props.base > 0
+    out("  %s  %.0f m%s%s", smart:name(), list[i].dist, is_base and "  [base]" or "",
+      zone_info[smart:name()] and "  [toxic]" or "")
+  end
+end
+
+-- Test: a toxic zone around the actor (gwd_toxic_air_test [radius] [weak|medium|strong]); "off" removes it.
+-- It lives until the level changes
+local function cmd_test(args)
+  local z = zones()
+  if not (db.actor and z) then
+    out("no game")
+    return
+  end
+  local word = args and args:match("^%s*(%S+)")
+  if word == "off" then
+    out("removed: %s", tostring(z.remove_virtual(ADDON_ID, TEST_ZONE)))
+    zone_info[TEST_ZONE] = nil
+    return
+  end
+  local radius = tonumber(word) or 30
+  local power = args and args:match("^%s*%S+%s+(%S+)") or "medium"
+  if not config().power[power] then
+    out("usage: %s [radius] [weak|medium|strong] | off", CMD_TEST)
+    return
+  end
+  if register_zone(z, TEST_ZONE, db.actor:position(), radius, power, "always") then
+    out("test zone: r=%.0f power=%s (until the level changes)", radius, power)
+  end
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Registration
+------------------------------------------------------------------------------------------------------------------------
+
+-- on_load runs in every Lua state (main menu included): only registrations here, no game yet
+function on_load(ctx)
+  log("on_load: version %s", ctx.version)
+
+  st = addons.state(ctx.id, {
+    version = 1,
+    default = function()
+      return {surge_end = nil}
+    end
+  })
+  zones_api = addons.import("gwd_zones")
+
+  addons.options.register_tab({id = OPT_TAB, order = OPT_TAB_ORDER})
+  local id = function(name)
+    return ADDON_ID .. "_" .. name
+  end
+  addons.options.register(OPT_TAB, {id = id("enabled"), typ = "check", default = OPT.enabled.default})
+  for _, name in ipairs({"damage_scale", "filter_drain", "after_surge_hours"}) do
+    addons.options.register(OPT_TAB, {
+      id = id(name), typ = "track", default = OPT[name].default, min = OPT[name].min, max = OPT[name].max
+    })
+  end
+  addons.options.register(OPT_TAB, {id = id("weather_mode"), typ = "check", default = OPT.weather_mode.default})
+  addons.options.register(OPT_TAB, {id = id("warn"), typ = "check", default = OPT.warn.default})
+  addons.options.register(OPT_TAB, {id = id("hud"), typ = "check", default = OPT.hud.default})
+
+  addons.register_notification({
+    id = NOTIFY_TYPE, title = "st_gwd_ta_notify_title", accent = "warning", duration = NOTIFY_DURATION_MS
+  })
+  addons.register_command(CMD_HERE, cmd_here, "st_gwd_ta_cmd_here_help")
+  addons.register_command(CMD_TEST, cmd_test, "st_gwd_ta_cmd_test_help")
+end
+
+-- The engine calls it at the start or the load of a game
+function on_game_start()
+  RegisterScriptCallback("surge_on_end", on_surge_end)
+  RegisterScriptCallback("actor_on_first_update", on_first_update)
+  RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+  RegisterScriptCallback("actor_on_update_slow", on_update_slow, TICK_MS)
+  addons.register_hud_widget({
+    id = WIDGET_ID, create = hud_create, update = hud_update, visible = hud_visible, period = 500, order = 510
+  })
+  widget_on = true
+  subscribed = true
+end
+
+-- End of the Lua state or addon_reload: take back everything - subscriptions, the widget, commands, the zones and the
+-- screen effect. The filter items stay in the inventory (they are ordinary items)
+function on_unload(ctx)
+  if subscribed then
+    UnregisterScriptCallback("surge_on_end", on_surge_end)
+    UnregisterScriptCallback("actor_on_first_update", on_first_update)
+    UnregisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+    UnregisterScriptCallback("actor_on_update_slow", on_update_slow)
+    subscribed = false
+  end
+  if widget_on then
+    addons.unregister_hud_widget(WIDGET_ID)
+    widget_on = false
+  end
+  addons.unregister_command(CMD_HERE)
+  addons.unregister_command(CMD_TEST)
+  if zones_api then
+    zones_api.purge_virtual(ADDON_ID)
+  end
+  clear_effects()
+  zone_info = {}
+  built_level, built_enabled = nil, nil
+  hud_state.inside, hud_state.mask, hud_state.filter = false, false, nil
+  zones_api = nil
+  cfg_cache = nil
+end

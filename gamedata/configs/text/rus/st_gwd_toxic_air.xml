@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Строки аддона gwd_toxic_air (русский). Те же id должны быть в text\eng\: отката на другой язык нет.
+  Подписи опций - ui_mm_<id опции>, подсказки - ui_mm_<id опции>_hint, подпись вкладки - ui_mm_gwd_toxic_air.
+-->
+<string_table>
+    <!-- Вкладка настроек -->
+    <string id="ui_mm_gwd_toxic_air">
+        <text>Токсичный воздух</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_enabled">
+        <text>Токсичный воздух</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_enabled_hint">
+        <text>Рядом с частью смартов воздух ядовит: без респиратора и исправного фильтра игрок кашляет и теряет здоровье. Выключение снимает все токсичные зоны; выданные фильтры остаются обычными предметами.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_damage_scale">
+        <text>Урон от ядовитого воздуха, %</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_damage_scale_hint">
+        <text>Во сколько процентов от базового значения (gwd_toxic_air.ltx) наносится урон без защиты.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_filter_drain">
+        <text>Износ фильтра, %</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_filter_drain_hint">
+        <text>Во сколько процентов от базового значения расходуется фильтр, пока игрок дышит через него в токсичной зоне.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_after_surge_hours">
+        <text>Зоны после выброса, игровых часов</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_after_surge_hours_hint">
+        <text>Сколько игровых часов после выброса работают зоны режима «после выброса».</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_weather_mode">
+        <text>Зоны, активные в туман</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_weather_mode_hint">
+        <text>Включено: зоны режима «туман» ядовиты, пока на уровне туман. Выключено: такие зоны не работают.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_warn">
+        <text>Предупреждения</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_warn_hint">
+        <text>Показывать уведомления: вход в токсичную зону, нет респиратора или фильтра, фильтр садится.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_hud">
+        <text>Индикатор фильтра на экране</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_hud_hint">
+        <text>Строка внизу экрана с состоянием фильтра: показывается в токсичной зоне и пока надет респиратор.</text>
+    </string>
+    <!-- Уведомления -->
+    <string id="st_gwd_ta_notify_title">
+        <text>Токсичный воздух</text>
+    </string>
+    <string id="st_gwd_ta_msg_enter">
+        <text>Вы вошли в токсичную зону. Фильтр исправен, но он расходуется.</text>
+    </string>
+    <string id="st_gwd_ta_msg_no_mask">
+        <text>Воздух ядовит! Нужен респиратор с фильтром.</text>
+    </string>
+    <string id="st_gwd_ta_msg_no_filter">
+        <text>Воздух ядовит! В респиратор нужен исправный фильтр.</text>
+    </string>
+    <string id="st_gwd_ta_msg_filter_empty">
+        <text>Фильтр исчерпан! Замените его новым.</text>
+    </string>
+    <string id="st_gwd_ta_msg_filter_low">
+        <text>Фильтр скоро закончится.</text>
+    </string>
+    <!-- Индикатор на экране -->
+    <string id="st_gwd_ta_hud_zone">
+        <text>Токсичный воздух</text>
+    </string>
+    <string id="st_gwd_ta_hud_mask">
+        <text>Респиратор</text>
+    </string>
+    <string id="st_gwd_ta_hud_filter">
+        <text>фильтр</text>
+    </string>
+    <string id="st_gwd_ta_hud_no_filter">
+        <text>нет фильтра</text>
+    </string>
+    <!-- Предметы -->
+    <string id="st_gwd_ta_filter_name">
+        <text>Фильтр для респиратора</text>
+    </string>
+    <string id="st_gwd_ta_filter_descr">
+        <text>Сменный фильтр для респиратора: очищает воздух в токсичных зонах. Расходуется, пока вы дышите через него; шкала в инвентаре показывает остаток. Работает, если на вас надет респиратор.</text>
+    </string>
+    <string id="st_gwd_ta_filter_adv_name">
+        <text>Фильтр повышенной ёмкости</text>
+    </string>
+    <string id="st_gwd_ta_filter_adv_descr">
+        <text>Фильтр для респиратора с увеличенным запасом: служит втрое дольше обычного. Расходуется, пока вы дышите через него в токсичной зоне.</text>
+    </string>
+    <!-- Консоль -->
+    <string id="st_gwd_ta_cmd_here_help">
+        <text>Показать ближайшие смарты уровня и их имена для gwd_toxic_air.ltx (gwd_toxic_air_here [сколько]).</text>
+    </string>
+    <string id="st_gwd_ta_cmd_test_help">
+        <text>Проверка: токсичная зона вокруг игрока до смены уровня (gwd_toxic_air_test [радиус] [weak|medium|strong]; off - убрать).</text>
+    </string>
+</string_table>

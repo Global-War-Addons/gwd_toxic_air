@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Strings of the gwd_toxic_air addon (English). The same ids must be in text\rus\.
+  Option labels - ui_mm_<option id>, hints - ui_mm_<option id>_hint, the tab caption - ui_mm_gwd_toxic_air.
+-->
+<string_table>
+    <!-- Options tab -->
+    <string id="ui_mm_gwd_toxic_air">
+        <text>Toxic Air</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_enabled">
+        <text>Toxic air</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_enabled_hint">
+        <text>The air near some smarts is poisonous: without a respirator and a working filter the player coughs and loses health. Switching it off removes all toxic zones; filters already given stay as ordinary items.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_damage_scale">
+        <text>Poison damage, %</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_damage_scale_hint">
+        <text>Percent of the base value (gwd_toxic_air.ltx) of the damage taken without protection.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_filter_drain">
+        <text>Filter wear, %</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_filter_drain_hint">
+        <text>Percent of the base value at which a filter wears out while the player breathes through it in a toxic zone.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_after_surge_hours">
+        <text>Zones after a surge, game hours</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_after_surge_hours_hint">
+        <text>How many game hours after a surge the zones of the "after a surge" mode stay toxic.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_weather_mode">
+        <text>Zones active in fog</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_weather_mode_hint">
+        <text>On: zones of the "fog" mode are toxic while the level is foggy. Off: such zones do not work.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_warn">
+        <text>Warnings</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_warn_hint">
+        <text>Show notices: entering a toxic zone, no respirator or filter, the filter is running low.</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_hud">
+        <text>Filter indicator on screen</text>
+    </string>
+    <string id="ui_mm_gwd_toxic_air_hud_hint">
+        <text>A line at the bottom of the screen with the filter state: shown in a toxic zone and while a respirator is worn.</text>
+    </string>
+    <!-- Notices -->
+    <string id="st_gwd_ta_notify_title">
+        <text>Toxic air</text>
+    </string>
+    <string id="st_gwd_ta_msg_enter">
+        <text>You entered a toxic zone. Your filter works, but it wears out.</text>
+    </string>
+    <string id="st_gwd_ta_msg_no_mask">
+        <text>The air is poisonous! You need a respirator with a filter.</text>
+    </string>
+    <string id="st_gwd_ta_msg_no_filter">
+        <text>The air is poisonous! The respirator needs a working filter.</text>
+    </string>
+    <string id="st_gwd_ta_msg_filter_empty">
+        <text>The filter is spent! Replace it with a new one.</text>
+    </string>
+    <string id="st_gwd_ta_msg_filter_low">
+        <text>The filter is about to run out.</text>
+    </string>
+    <!-- Indicator on screen -->
+    <string id="st_gwd_ta_hud_zone">
+        <text>Toxic air</text>
+    </string>
+    <string id="st_gwd_ta_hud_mask">
+        <text>Respirator</text>
+    </string>
+    <string id="st_gwd_ta_hud_filter">
+        <text>filter</text>
+    </string>
+    <string id="st_gwd_ta_hud_no_filter">
+        <text>no filter</text>
+    </string>
+    <!-- Items -->
+    <string id="st_gwd_ta_filter_name">
+        <text>Respirator filter</text>
+    </string>
+    <string id="st_gwd_ta_filter_descr">
+        <text>A replaceable respirator filter: cleans the air in toxic zones. It wears out while you breathe through it; the bar in the inventory shows what is left. Works while you wear a respirator.</text>
+    </string>
+    <string id="st_gwd_ta_filter_adv_name">
+        <text>High-capacity filter</text>
+    </string>
+    <string id="st_gwd_ta_filter_adv_descr">
+        <text>A respirator filter with a larger reserve: lasts three times longer than the ordinary one. Wears out while you breathe through it in a toxic zone.</text>
+    </string>
+    <!-- Console -->
+    <string id="st_gwd_ta_cmd_here_help">
+        <text>Show the nearest smarts of the level and their names for gwd_toxic_air.ltx (gwd_toxic_air_here [count]).</text>
+    </string>
+    <string id="st_gwd_ta_cmd_test_help">
+        <text>Test: a toxic zone around the player until the level changes (gwd_toxic_air_test [radius] [weak|medium|strong]; off removes it).</text>
+    </string>
+</string_table>

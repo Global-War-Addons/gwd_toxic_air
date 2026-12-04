@@ -1,0 +1,32 @@
+; DLTX-патч дерева system.ltx аддона gwd_toxic_air: предметы-фильтры для респиратора.
+; Правила патчей - wiki/doc/addons/patches.md («DLTX: патчи ltx»): файл configs\mod_system_<что угодно>.ltx патчит
+; system.ltx и всё, что он подключает через #include. UTF-8 без BOM. Комментарий - от ";" до конца строки.
+;
+; Фильтр - обычный предмет класса II_ATTCH (как части мутантов: не артефакт, не ест, не надевается), у которого
+; расходуется состояние (condition): use_condition = true включает шкалу состояния в окне инвентаря. Аддон уменьшает
+; состояние, пока игрок в токсичной зоне в респираторе (см. gwd_toxic_air_main). Состояние лежит в обычном сейве игры.
+;
+; Иконка: отдельного арта нет, временно взята иконка батарейки (af_dummy_battery). Для релиза нужна своя иконка:
+; textures\ui\ui_icon_equipment\items\gwd_ta_filter.dds (1x1 клетка).
+; Какие секции считаются фильтрами и их ёмкость - gwd_toxic_air.ltx, [filters].
+
+[gwd_ta_filter]:mutant_part_general
+inv_icon         = ui_icon_equipment\items\artefacts\af_dummy_battery ; temporary: the battery icon, own art later
+visual           = dynamics\artefacts\af_dummy_battery.ogf
+inv_name         = st_gwd_ta_filter_name
+inv_name_short   = st_gwd_ta_filter_name
+description      = st_gwd_ta_filter_descr
+inv_weight       = 0.3
+inv_grid_width   = 1
+inv_grid_height  = 1
+cost             = 1200
+can_trade        = true
+use_condition    = true
+
+; Фильтр повышенной ёмкости: живёт втрое дольше (множитель в gwd_toxic_air.ltx, [filters])
+[gwd_ta_filter_adv]:gwd_ta_filter
+inv_name         = st_gwd_ta_filter_adv_name
+inv_name_short   = st_gwd_ta_filter_adv_name
+description      = st_gwd_ta_filter_adv_descr
+inv_weight       = 0.5
+cost             = 3000

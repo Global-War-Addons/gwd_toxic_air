@@ -1,0 +1,7 @@
+<w>
+    <!-- 16:9 variant of gwd_toxic_air.xml (the engine takes it on a wide screen): the same layout, the x and the width are
+         scaled by 0.75. -->
+    <gwd_ta_hud x="225" y="690" width="318" height="24">
+        <text font="letterica18" align="c" vert_align="c" r="170" g="170" b="170"/>
+    </gwd_ta_hud>
+</w>
