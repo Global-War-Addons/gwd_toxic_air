@@ -24,7 +24,7 @@ English: [README.EN.md](README.EN.md)
 - **Расход фильтра.** Пока игрок в зоне в респираторе с фильтром, состояние фильтра падает по игровому времени
   (`drain` за игровую минуту × опция «износ» ÷ ёмкость секции). Шаг ограничен 120 игровыми секундами (сон не съедает
   фильтр разом). Предупреждение при остатке ниже `low_below`.
-- **Предметы** (`mod_system_gwd_toxic_air.ltx`): `gwd_ta_filter` и `gwd_ta_filter_adv` (втрое ёмче). Класс `II_ATTCH` как
+- **Предметы** (`mod_system_gwd_toxic_air.ltx`): `gwd_toxic_air_filter` и `gwd_toxic_air_filter_adv` (втрое ёмче). Класс `II_ATTCH` как
   у частей мутантов, `use_condition = true` — в инвентаре видна шкала состояния. **Иконка временная — батарейка**
   (`af_dummy_battery`); для релиза нужна своя `ui_icon_equipment\items\gwd_ta_filter.dds`. Продаются у техников
   (`supplies_addons_tech`), цены как у других наборов gwd_*.
