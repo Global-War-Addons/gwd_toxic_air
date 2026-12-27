@@ -25,7 +25,7 @@ patched. Needs the library addon `gwd_zones` (`depends`).
 - **Filter wear.** While the player is in a zone in a respirator with a filter the filter condition drops with game time
   (`drain` per game minute x the option "wear" / capacity of the section). A step is capped at 120 game seconds (sleep
   does not eat a filter at once). A warning below `low_below`.
-- **Items** (`mod_system_gwd_toxic_air.ltx`): `gwd_ta_filter` and `gwd_ta_filter_adv` (3x capacity). Class `II_ATTCH` like
+- **Items** (`mod_system_gwd_toxic_air.ltx`): `gwd_toxic_air_filter` and `gwd_toxic_air_filter_adv` (3x capacity). Class `II_ATTCH` like
   mutant parts, `use_condition = true` - the condition bar shows in the inventory. **The icon is temporary - a battery**
   (`af_dummy_battery`); for a release an own `ui_icon_equipment\items\gwd_ta_filter.dds` is needed. Sold by technicians
   (`supplies_addons_tech`), prices like other gwd_* sets.

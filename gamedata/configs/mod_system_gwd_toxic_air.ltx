@@ -10,7 +10,7 @@
 ; textures\ui\ui_icon_equipment\items\gwd_ta_filter.dds (1x1 клетка).
 ; Какие секции считаются фильтрами и их ёмкость - gwd_toxic_air.ltx, [filters].
 
-[gwd_ta_filter]:mutant_part_general
+[gwd_toxic_air_filter]:mutant_part_general
 inv_icon         = ui_icon_equipment\items\artefacts\af_dummy_battery ; temporary: the battery icon, own art later
 visual           = dynamics\artefacts\af_dummy_battery.ogf
 inv_name         = st_gwd_ta_filter_name
@@ -24,7 +24,7 @@ can_trade        = true
 use_condition    = true
 
 ; Фильтр повышенной ёмкости: живёт втрое дольше (множитель в gwd_toxic_air.ltx, [filters])
-[gwd_ta_filter_adv]:gwd_ta_filter
+[gwd_toxic_air_filter_adv]:gwd_toxic_air_filter
 inv_name         = st_gwd_ta_filter_adv_name
 inv_name_short   = st_gwd_ta_filter_adv_name
 description      = st_gwd_ta_filter_adv_descr
